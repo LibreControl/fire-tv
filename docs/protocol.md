@@ -40,6 +40,7 @@ Descriptor bodies are limited to 64 KiB, with at most 64 candidates and four con
 Each request has a 1.5-second deadline capped by the shared discovery deadline.
 DTD and custom entity declarations are rejected.
 Merge mDNS and DIAL results by host/remote-port endpoint.
+DIAL's UUID/name takes precedence; retain the co-observed mDNS identity in `txt["librecontrol.mdnsId"]`.
 Discovery never activates a DIAL application or proves that the remote service is currently reachable.
 The powered user receiver was discovered this way with its TV off on 2026-10-19, despite no `_amzn-fireTv._tcp` advertisement.
 
@@ -129,6 +130,11 @@ Synthetic HTTP/TLS-WebSocket fixtures verify protocol consumption independently 
 
 `POST http://host:8009/apps/FireTVRemote`, empty body, `Content-Type: text/plain`, expects `201 Created`.
 This is an explicit remote-app activation operation exposed by `launchRemote()` / `/launch <id>`, not an automatic workaround for pairing or command failures.
+After DIAL acceptance, wait for native TCP acceptance on the configured remote port within the same `timeoutMs` deadline as the POST.
+Probe every 50 ms only after `ECONNREFUSED`; other network errors fail immediately.
+Success, error, timeout and disconnect cancellation clear pending probe/deadline timers, destroy probe sockets and remove the abort listener.
+TCP acceptance is only startup readiness, not authentication or a TLS-policy change; subsequent native requests still verify the API.
+Neither the DIAL POST nor PIN/control requests are retried.
 No arbitrary app launching is implemented.
 
 ## Lifecycle and security

@@ -85,6 +85,15 @@ describe("Fire TV DIAL discovery over loopback UDP and HTTP", () => {
         expect(found.map(({ host, port }) => `${host}:${port}`).sort()).toEqual(
           remotePort === 8080 ? ["127.0.0.1:8080"] : ["127.0.0.1:18080", "127.0.0.1:8080"],
         );
+        const descriptor = found.find(({ port }) => port === 8080)!;
+        expect(descriptor.id).toBe(`uuid:${dialUuid}`);
+        if (remotePort === 8080) {
+          expect(descriptor.txt["librecontrol.mdnsId"]).toBe(
+            "synthetic lounge._amzn-firetv._tcp.local",
+          );
+        } else {
+          expect(descriptor.txt).not.toHaveProperty("librecontrol.mdnsId");
+        }
         expect(dial.requests).toContainEqual({ method: "GET", path: "/dd.xml" });
       } finally {
         await Promise.all([mdns.close(), dial.close()]);

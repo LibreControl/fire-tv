@@ -63,7 +63,14 @@ export async function discoverFireTv(
             ...previous,
             ...result,
             addresses: [...new Set([...previous.addresses, ...result.addresses])],
-            txt: { ...previous.txt, ...result.txt },
+            txt: {
+              ...previous.txt,
+              ...result.txt,
+              // Keep co-observed identity evidence when SSDP takes precedence.
+              ...(/\._amzn-firetv\._tcp\.local\.?$/i.test(previous.serviceName)
+                ? { "librecontrol.mdnsId": previous.id }
+                : {}),
+            },
           }
         : result,
     );
