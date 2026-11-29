@@ -101,7 +101,10 @@ Host is a hostname or IP address, not a URL; separate the scheme and ports in li
 - `scan("forward" | "backward", positiveSeconds)` forwards a receiver scan request, not a guaranteed fixed-distance seek.
   Forward scanning continued until Play/Pause on user hardware; backward scanning returned HTTP 400 and remains unverified.
 - `launchRemote()` explicitly activates `/apps/FireTVRemote` via HTTP DIAL; it needs no connected session and expects status 201.
-  It is never an automatic recovery attempt.
+  After acceptance it waits for the configured native TCP port, sharing one `timeoutMs` deadline with the DIAL POST.
+  Only refused TCP probes are retried; disconnect cancels startup and releases its sockets/timers.
+  TCP acceptance does not authenticate, connect, or change the configured native TLS policy.
+  PIN/control requests are never retried, and launch is never an automatic recovery attempt.
 - `voiceStart()` starts authenticated recording and opens WSS; requires a connected session.
 - `voiceStreamPcm(samples)` streams nonempty, even-length raw mono 16000 Hz signed 16-bit little-endian PCM at real-time speed. It never starts recording implicitly.
 - `voiceStop()` interrupts streaming, initiates WSS shutdown and authenticated HTTP(S) stop concurrently, and awaits both.
@@ -130,6 +133,7 @@ Each UDP socket binds an ephemeral port and requests replies.
 Results include `id`, `name`, `host`, `port`, `serviceName`, `addresses`, and `txt`; matching host/remote-port endpoints are deduplicated.
 mDNS supplies its advertised remote port.
 DIAL candidates must have a device description identifying manufacturer Amazon and an AFT model; their remote port is 8080, not the description server's port.
+When both protocols observe the same endpoint, DIAL identity/name takes precedence and `txt["librecontrol.mdnsId"]` retains the co-observed mDNS identity for saved-device matching.
 Description fetches are bounded, accept only numeric HTTP addresses matching the responder, and do not follow redirects.
 Discovery does not activate the remote service, choose a different remote transport, or prove remote-service reachability.
 Multicast filtering or an unavailable interface can still prevent discovery.

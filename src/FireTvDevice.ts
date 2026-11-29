@@ -1,3 +1,5 @@
+import { createConnection, type Socket } from "node:net";
+import { performance } from "node:perf_hooks";
 import { FireTvError, jsonObject, request } from "./transport/http.js";
 import { VoiceClient } from "./voice/VoiceClient.js";
 import type {
@@ -10,6 +12,64 @@ import type {
   FireTvProperties,
   FireTvStatus,
 } from "./types.js";
+
+// DIAL acceptance can precede native startup. TCP readiness is not authentication:
+// the subsequent native request still uses the configured HTTPS/certificate policy.
+function waitForRemotePort(
+  host: string,
+  port: number,
+  timeoutMs: number,
+  signal: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new FireTvError("Fire TV request cancelled", "cancelled"));
+      return;
+    }
+    if (timeoutMs <= 0) {
+      reject(new FireTvError("Fire TV request timed out", "timeout"));
+      return;
+    }
+    let socket: Socket | undefined;
+    let retry: NodeJS.Timeout | undefined;
+    let settled = false;
+    const finish = (error?: FireTvError): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(retry);
+      signal.removeEventListener("abort", abort);
+      socket?.destroy();
+      socket = undefined;
+      if (error) reject(error);
+      else resolve();
+    };
+    const abort = (): void => finish(new FireTvError("Fire TV request cancelled", "cancelled"));
+    const timer = setTimeout(
+      () => finish(new FireTvError("Fire TV request timed out", "timeout")),
+      timeoutMs,
+    );
+    const probe = (): void => {
+      if (settled) return;
+      try {
+        const current = createConnection({ host, port });
+        socket = current;
+        current.once("connect", () => finish());
+        current.once("error", (error: NodeJS.ErrnoException) => {
+          current.destroy();
+          if (settled) return;
+          socket = undefined;
+          if (error.code === "ECONNREFUSED") retry = setTimeout(probe, 50);
+          else finish(new FireTvError("Fire TV network request failed", "network"));
+        });
+      } catch {
+        finish(new FireTvError("Fire TV network request failed", "network"));
+      }
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    probe();
+  });
+}
 
 const heldActions: Record<FireTvHeldKeyName, string> = {
   up: "dpad_up",
@@ -424,16 +484,24 @@ export class FireTvDevice {
 
   launchRemote(): Promise<void> {
     return this.enqueue(async (signal) => {
+      const timeoutMs = this.config.timeoutMs ?? 5000;
+      const deadline = performance.now() + timeoutMs;
       await request({
         host: this.host,
         port: this.config.dialPort ?? 8009,
         protocol: "http",
         path: "/apps/FireTVRemote",
         method: "POST",
-        timeoutMs: this.config.timeoutMs ?? 5000,
+        timeoutMs,
         signal,
         dial: true,
       });
+      await waitForRemotePort(
+        this.host,
+        this.config.port ?? 8080,
+        deadline - performance.now(),
+        signal,
+      );
     }, false);
   }
 }
